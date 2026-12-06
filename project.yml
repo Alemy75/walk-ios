@@ -1,0 +1,68 @@
+name: Walk
+options:
+  bundleIdPrefix: app.walkwolf
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    # Впишите свой Team ID (Xcode → Settings → Accounts) или выберите команду в Signing & Capabilities.
+    DEVELOPMENT_TEAM: ""
+    CODE_SIGN_STYLE: Automatic
+targets:
+  Walk:
+    type: application
+    platform: iOS
+    sources: [Walk]
+    entitlements:
+      path: Walk/Walk.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+    info:
+      path: Walk/Info.plist
+      properties:
+        CFBundleDisplayName: Walk
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIUserInterfaceStyle: Light
+        NSHealthShareUsageDescription: "Walk читает только количество шагов, чтобы ваш волк двигался, а вы получали монеты и место в рейтинге."
+        NSLocalNetworkUsageDescription: "Нужно для подключения к серверу разработки в локальной сети."
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+        CFBundleURLTypes:
+          - CFBundleURLName: app.walkwolf.ios
+            CFBundleURLSchemes: [walk]
+        # Адрес API по умолчанию. На телефоне меняется в Профиль → Для разработчика.
+        WalkAPIBaseURL: "http://localhost:8080"
+        # true — когда будет платный аккаунт и capability Sign in with Apple.
+        WalkAppleSignInEnabled: false
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.walkwolf.ios
+        INFOPLIST_KEY_CFBundleDisplayName: Walk
+        TARGETED_DEVICE_FAMILY: "1"
+        ENABLE_PREVIEWS: YES
+  WalkTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [WalkTests]
+    dependencies:
+      - target: Walk
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: app.walkwolf.ios.tests
+schemes:
+  Walk:
+    build:
+      targets:
+        Walk: all
+        WalkTests: [test]
+    test:
+      targets: [WalkTests]
