@@ -168,6 +168,66 @@ struct NoticeBanner: View {
     }
 }
 
+/// Small red error line shown right under the action that failed (used inside sheets,
+/// where the root `NoticeBanner` would be hidden behind the presentation).
+struct InlineError: View {
+    let text: String?
+    var body: some View {
+        if let text {
+            Text(text)
+                .font(.rounded(13, .semibold))
+                .foregroundStyle(Palette.danger)
+                .multilineTextAlignment(.center)
+                .frame(maxWidth: .infinity)
+                .transition(.opacity)
+                .accessibilityLabel("Ошибка: \(text)")
+        }
+    }
+}
+
+/// Compact «+N» coin pill for screens other than Home (Home has its own rising toast over the wolf).
+struct EarnedPill: View {
+    let coins: Int
+    var body: some View {
+        HStack(spacing: 5) {
+            CoinView(size: 20)
+            Text("+\(Format.number(coins))").font(.rounded(18, .heavy)).foregroundStyle(Palette.coinDark)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 6)
+        .background(.white, in: Capsule())
+        .shadow(color: .black.opacity(0.12), radius: 8, y: 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Получено \(Format.coins(coins))")
+    }
+}
+
+/// Sheet sized to its content (scrolls if the screen is too short), optionally expandable to `.large`.
+private struct FittedSheet: ViewModifier {
+    var expandable: Bool
+    @State private var contentHeight: CGFloat = 360
+    @State private var bottomInset: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        let fitted = PresentationDetent.height(ceil(contentHeight + bottomInset))
+        ScrollView {
+            content.onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+        }
+        .scrollBounceBehavior(.basedOnSize)
+        .onGeometryChange(for: CGFloat.self) { $0.safeAreaInsets.bottom } action: { bottomInset = $0 }
+        .presentationDetents(expandable ? [fitted, .large] : [fitted])
+        .presentationDragIndicator(.visible)
+        .presentationBackground(Palette.paper)
+    }
+}
+
+extension View {
+    /// Sizes a sheet to its content instead of a fixed `.medium`, so it fits on iPhone SE and big phones alike.
+    func fittedSheet(expandable: Bool = false) -> some View {
+        modifier(FittedSheet(expandable: expandable))
+    }
+}
+
 extension View {
     /// Light, warm page background for non-scene screens.
     func pageBackground() -> some View {

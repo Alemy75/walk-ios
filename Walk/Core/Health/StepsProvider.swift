@@ -13,7 +13,15 @@ protocol StepsProvider: AnyObject {
     /// Totals for the last `days` local days including today, oldest first.
     func dailySteps(days: Int) async throws -> [DaySteps]
     /// Calls `onChange` (on the main actor) when new step data arrives, also in background.
-    func startObserving(onChange: @escaping @MainActor () -> Void)
+    /// HealthKit's background-delivery completion is signalled only after `onChange` returns,
+    /// so the sync it triggers gets to finish before iOS suspends the app.
+    /// Register at app launch (`application(_:didFinishLaunchingWithOptions:)`) for background delivery.
+    func startObserving(onChange: @escaping @MainActor () async -> Void)
+}
+
+extension StepsProvider {
+    /// Mock providers have nothing to observe.
+    func startObserving(onChange: @escaping @MainActor () async -> Void) {}
 }
 
 // MARK: - HealthKit
@@ -58,7 +66,7 @@ final class HealthKitStepsProvider: StepsProvider {
         return result
     }
 
-    func startObserving(onChange: @escaping @MainActor () -> Void) {
+    func startObserving(onChange: @escaping @MainActor () async -> Void) {
         guard isAvailable, observer == nil else { return }
         let query = Self.makeObserver(type: stepType, onChange: onChange)
         observer = query
@@ -67,12 +75,14 @@ final class HealthKitStepsProvider: StepsProvider {
         store.enableBackgroundDelivery(for: stepType, frequency: .hourly) { _, _ in }
     }
 
-    private nonisolated static func makeObserver(type: HKQuantityType, onChange: @escaping @MainActor () -> Void) -> HKObserverQuery {
+    private nonisolated static func makeObserver(type: HKQuantityType, onChange: @escaping @MainActor () async -> Void) -> HKObserverQuery {
         HKObserverQuery(sampleType: type, predicate: nil) { _, completion, error in
-            if error == nil {
-                Task { @MainActor in onChange() }
+            guard error == nil else { completion(); return }
+            let done = CompletionBox(completion)
+            Task { @MainActor in
+                await onChange()
+                done.call()
             }
-            completion()
         }
     }
 }
@@ -98,6 +108,11 @@ final class MockStepsProvider: StepsProvider {
             return DaySteps(date: key, steps: steps)
         }
     }
+}
 
-    func startObserving(onChange: @escaping @MainActor () -> Void) {}
+/// HealthKit's observer completion handler, carried to the main actor and called once the sync is done.
+private nonisolated final class CompletionBox: @unchecked Sendable {
+    private let completion: () -> Void
+    init(_ completion: @escaping () -> Void) { self.completion = completion }
+    func call() { completion() }
 }

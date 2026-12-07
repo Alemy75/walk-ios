@@ -1,13 +1,20 @@
 import SwiftUI
+import UserNotifications
 
 struct ProfileView: View {
     @Environment(AppModel.self) private var model
     @State private var editingName = false
     @State private var newName = ""
     @State private var confirmDelete = false
+    @Environment(\.scenePhase) private var scenePhase
     @State private var remindersOn = ReminderScheduler.isEnabled
-    @State private var serverURL = ""
-    @State private var mockSteps: Double = Double(UserDefaults.standard.object(forKey: MockStepsProvider.todayKey) as? Int ?? 3200)
+    /// Notifications are denied in Settings — the toggle can't turn them on by itself.
+    @State private var remindersDenied = false
+    /// Optimistic values while a PATCH is in flight (nil = show the server value).
+    @State private var pendingGoal: Int?
+    @State private var pendingHide: Bool?
+    @State private var savingGoal = false
+    @State private var savingHide = false
 
     var body: some View {
         List {
@@ -20,9 +27,16 @@ struct ProfileView: View {
                                 newName = me.username
                                 editingName = true
                             } label: {
-                                Text(me.username).font(.rounded(20, .bold)).foregroundStyle(Palette.ink)
+                                HStack(spacing: 6) {
+                                    Text(me.username).font(.rounded(20, .bold)).foregroundStyle(Palette.ink)
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 14, weight: .semibold))
+                                        .foregroundStyle(Palette.inkSoft)
+                                }
                             }
                             .buttonStyle(.plain)
+                            .accessibilityLabel("Имя: \(me.username)")
+                            .accessibilityHint("Изменить имя в стае")
                             Text("Код стаи: \(me.friendCode)").font(.rounded(14, .medium)).foregroundStyle(Palette.inkSoft)
                         }
                     }
@@ -41,57 +55,56 @@ struct ProfileView: View {
 
                 Section("Цель на день") {
                     Picker("Шагов в день", selection: Binding(
-                        get: { me.dailyGoal },
-                        set: { goal in Task { await model.updateProfile(ProfilePatch(dailyGoal: goal)) } }
+                        get: { pendingGoal ?? me.dailyGoal },
+                        set: { goal in saveGoal(goal) }
                     )) {
                         ForEach(model.config.dailyGoalOptions, id: \.self) { Text(Format.number($0)).tag($0) }
                     }
                     .font(.rounded(16, .medium))
+                    .disabled(savingGoal)
                 }
 
                 Section {
-                    Toggle("Напоминания", isOn: $remindersOn)
-                        .onChange(of: remindersOn) { _, on in
-                            ReminderScheduler.isEnabled = on
-                            Task {
-                                if on { _ = await ReminderScheduler.requestPermission() }
-                                model.scheduleReminders()
+                    Toggle("Напоминания", isOn: Binding(get: { remindersOn }, set: { setReminders($0) }))
+                    if remindersDenied {
+                        HStack {
+                            Text("Уведомления выключены в Настройках")
+                                .font(.rounded(14, .medium))
+                                .foregroundStyle(Palette.inkSoft)
+                            Spacer(minLength: 8)
+                            Button("Открыть") {
+                                if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                             }
+                            .font(.rounded(14, .bold))
+                            .buttonStyle(.borderless)
                         }
+                    }
                     Toggle("Скрыть меня из мирового рейтинга", isOn: Binding(
-                        get: { me.hideFromGlobal },
-                        set: { hide in Task { await model.updateProfile(ProfilePatch(hideFromGlobal: hide)) } }
+                        get: { pendingHide ?? me.hideFromGlobal },
+                        set: { saveHide($0) }
                     ))
+                    .disabled(savingHide)
                 } footer: {
                     Text("Напоминание в 19:30, если цель не выполнена, и в 10:00 — про подарок дня.")
                 }
                 .font(.rounded(16, .medium))
             }
 
-            Section {
-                TextField("http://<имя-мака>.local:8080", text: $serverURL)
-                    .keyboardType(.URL)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-                    .onSubmit { model.apiBaseURL = serverURL; Task { await model.refresh(force: true) } }
-                Toggle("Тестовые шаги", isOn: Binding(get: { model.useMockSteps }, set: { model.useMockSteps = $0 }))
-                if model.useMockSteps {
-                    VStack(alignment: .leading) {
-                        Text("Шагов сегодня: \(Format.number(Int(mockSteps)))").font(.rounded(15, .medium))
-                        Slider(value: $mockSteps, in: 0...20000, step: 100) { editing in
-                            if !editing {
-                                UserDefaults.standard.set(Int(mockSteps), forKey: MockStepsProvider.todayKey)
-                                Task { await model.refresh(force: true) }
-                            }
-                        }
+            #if DEBUG
+            Section("Для разработчика") {
+                Button {
+                    model.showDebugMenu = true
+                } label: {
+                    HStack {
+                        Text("Отладка").foregroundStyle(Palette.ink)
+                        Spacer()
+                        Text(model.backendMode.title).foregroundStyle(Palette.inkSoft)
+                        Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                     }
                 }
-                Button("Синхронизировать сейчас") { Task { await model.refresh(force: true) } }
-            } header: {
-                Text("Для разработчика")
-            } footer: {
-                Text("Адрес сервера — Return для применения. Тестовые шаги заменяют Apple Health.")
+                .font(.rounded(16, .medium))
             }
+            #endif
 
             Section {
                 Button("Удалить аккаунт", role: .destructive) { confirmDelete = true }
@@ -107,7 +120,6 @@ struct ProfileView: View {
                 .padding(.bottom, 4)
                 .background(Palette.paper)
         }
-        .onAppear { serverURL = model.apiBaseURL }
         .alert("Имя в стае", isPresented: $editingName) {
             TextField("Имя", text: $newName)
             Button("Сохранить") { Task { await model.updateProfile(ProfilePatch(username: newName.trimmingCharacters(in: .whitespaces))) } }
@@ -115,11 +127,70 @@ struct ProfileView: View {
         } message: {
             Text("3–20 символов: буквы, цифры, _")
         }
+        .task(id: scenePhase) {
+            // Re-check after returning from Settings.
+            if scenePhase == .active { await syncReminderPermission() }
+        }
         .confirmationDialog("Удалить аккаунт?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Удалить навсегда", role: .destructive) { Task { await model.deleteAccount() } }
         } message: {
             Text("Монеты, предметы, серия и стая будут удалены без возможности восстановления.")
         }
+    }
+}
+
+extension ProfileView {
+    private func saveGoal(_ goal: Int) {
+        guard !savingGoal, goal != model.me?.dailyGoal else { return }
+        pendingGoal = goal
+        savingGoal = true
+        Task {
+            _ = await model.updateProfile(ProfilePatch(dailyGoal: goal))
+            // Success: `me` now has the new goal. Failure: fall back to the server value (notice is shown).
+            pendingGoal = nil
+            savingGoal = false
+        }
+    }
+
+    private func saveHide(_ hide: Bool) {
+        guard !savingHide, hide != model.me?.hideFromGlobal else { return }
+        pendingHide = hide
+        savingHide = true
+        Task {
+            _ = await model.updateProfile(ProfilePatch(hideFromGlobal: hide))
+            pendingHide = nil
+            savingHide = false
+        }
+    }
+
+    private func setReminders(_ on: Bool) {
+        remindersOn = on
+        guard on else {
+            ReminderScheduler.isEnabled = false
+            remindersDenied = false
+            model.scheduleReminders()
+            return
+        }
+        Task {
+            let granted = await ReminderScheduler.requestPermission()
+            ReminderScheduler.isEnabled = granted
+            remindersOn = granted
+            withAnimation { remindersDenied = !granted }
+            model.scheduleReminders()
+        }
+    }
+
+    /// The toggle shows «on» only if reminders are enabled in the app *and* allowed by the system.
+    private func syncReminderPermission() async {
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        let denied = status == .denied
+        if denied, remindersOn {
+            ReminderScheduler.isEnabled = false
+            remindersOn = false
+            remindersDenied = true
+        }
+        // Keep the hint only while it's still relevant.
+        if !denied { remindersDenied = false }
     }
 }
 

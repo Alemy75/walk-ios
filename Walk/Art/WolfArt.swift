@@ -161,11 +161,11 @@ enum WolfArt {
 
         if pose.speedLines { drawSpeedLines(in: ctx, time: time) }
         drawTail(pose, in: upper)
-        drawLeg(pose.farLeg, far: true, in: ctx, shoe: outfit.shoes, time: time)
-        drawArm(pose.farArm, far: true, in: upper, shirt: outfit.shirt)
-        drawTorso(pose, in: upper, shirt: outfit.shirt)
-        drawLeg(pose.nearLeg, far: false, in: ctx, shoe: outfit.shoes, time: time)
-        drawArm(pose.nearArm, far: false, in: upper, shirt: outfit.shirt)
+        drawLeg(pose.farLeg, far: true, in: ctx)
+        drawArm(pose.farArm, far: true, in: upper)
+        drawTorso(pose, in: upper)
+        drawLeg(pose.nearLeg, far: false, in: ctx)
+        drawArm(pose.nearArm, far: false, in: upper)
 
         var head = upper
         head.translateBy(x: pose.head.x, y: pose.head.y)
@@ -263,7 +263,7 @@ enum WolfArt {
         }
     }
 
-    private static func drawTorso(_ pose: WolfPose, in ctx: GraphicsContext, shirt: String?) {
+    private static func drawTorso(_ pose: WolfPose, in ctx: GraphicsContext) {
         let c = local(ctx, pose.torso, pose.torsoRotation)
         let body = torsoPath()
         ink(c, body, fur)
@@ -283,24 +283,9 @@ enum WolfArt {
             p.closeSubpath()
         }
         inside.fill(fluff, with: .color(cream))
-
-        if let shirt {
-            let rect = CGRect(x: -32, y: -38, width: 64, height: pose.sitting ? 56 : 62)
-            var cloth = inside
-            cloth.clip(to: Path(rect))
-            ShirtArt.paint(shirt, in: cloth, rect: rect, frontX: 6)
-            // Hem and collar
-            cloth.stroke(Path { p in
-                p.move(to: CGPoint(x: rect.minX, y: rect.maxY)); p.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
-            }, with: .color(line.opacity(0.7)), lineWidth: 2)
-            inside.stroke(Path { p in
-                p.move(to: CGPoint(x: -10, y: -36)); p.addQuadCurve(to: CGPoint(x: 18, y: -36), control: CGPoint(x: 5, y: -26))
-            }, with: .color(line.opacity(0.6)), lineWidth: 2)
-            c.stroke(body, with: .color(line), lineWidth: 2.2)
-        }
     }
 
-    private static func drawArm(_ arm: Limb, far: Bool, in ctx: GraphicsContext, shirt: String?) {
+    private static func drawArm(_ arm: Limb, far: Bool, in ctx: GraphicsContext) {
         let c = local(ctx, arm.anchor, arm.angle)
         let path = limb(length: arm.length, top: 13, bottom: 11)
         ink(c, path, far ? furFar : fur)
@@ -311,42 +296,25 @@ enum WolfArt {
             p.move(to: CGPoint(x: -2, y: arm.length + 4)); p.addLine(to: CGPoint(x: -2, y: arm.length + 7))
             p.move(to: CGPoint(x: 2.5, y: arm.length + 4)); p.addLine(to: CGPoint(x: 2.5, y: arm.length + 7))
         }, with: .color(line.opacity(0.6)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
-        // Sleeve
-        if let shirt {
-            let sleeve = Path(roundedRect: CGRect(x: -9, y: -6, width: 18, height: 17), cornerRadius: 6)
-            var cloth = c
-            cloth.clip(to: sleeve)
-            ShirtArt.paint(shirt, in: cloth, rect: CGRect(x: -9, y: -6, width: 18, height: 17), frontX: 0)
-            if far { cloth.fill(sleeve, with: .color(.black.opacity(0.18))) }
-            c.stroke(sleeve, with: .color(line), lineWidth: 2)
-        }
     }
 
-    private static func drawLeg(_ leg: Limb, far: Bool, in ctx: GraphicsContext, shoe: String?, time: Double) {
+    private static func drawLeg(_ leg: Limb, far: Bool, in ctx: GraphicsContext) {
         let c = local(ctx, leg.anchor, leg.angle)
         ink(c, limb(length: leg.length, top: 18, bottom: 14), far ? furFar : fur)
         var foot = c
         foot.translateBy(x: 0, y: leg.length)
-        if let shoe {
-            foot.translateBy(x: 3, y: 0)
-            foot.scaleBy(x: 1.3, y: 1.3)
-            if far { foot.opacity = 0.9 }
-            ShoeArt.draw(shoe, in: foot, time: time)
-            if far { foot.fill(Path(roundedRect: CGRect(x: -11, y: -9, width: 26, height: 17), cornerRadius: 6), with: .color(.black.opacity(0.12))) }
-        } else {
-            let paw = Path { p in
-                p.move(to: CGPoint(x: -9, y: 6))
-                p.addCurve(to: CGPoint(x: -6, y: -5), control1: CGPoint(x: -11, y: 1), control2: CGPoint(x: -10, y: -4))
-                p.addCurve(to: CGPoint(x: 16, y: 2), control1: CGPoint(x: 4, y: -6), control2: CGPoint(x: 16, y: -4))
-                p.addCurve(to: CGPoint(x: 12, y: 8), control1: CGPoint(x: 17, y: 6), control2: CGPoint(x: 15, y: 8))
-                p.closeSubpath()
-            }
-            ink(foot, paw, far ? furFar : fur)
-            foot.stroke(Path { p in
-                p.move(to: CGPoint(x: 8, y: 3)); p.addLine(to: CGPoint(x: 8, y: 7.5))
-                p.move(to: CGPoint(x: 12, y: 3)); p.addLine(to: CGPoint(x: 12, y: 7.5))
-            }, with: .color(line.opacity(0.6)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
+        let paw = Path { p in
+            p.move(to: CGPoint(x: -9, y: 6))
+            p.addCurve(to: CGPoint(x: -6, y: -5), control1: CGPoint(x: -11, y: 1), control2: CGPoint(x: -10, y: -4))
+            p.addCurve(to: CGPoint(x: 16, y: 2), control1: CGPoint(x: 4, y: -6), control2: CGPoint(x: 16, y: -4))
+            p.addCurve(to: CGPoint(x: 12, y: 8), control1: CGPoint(x: 17, y: 6), control2: CGPoint(x: 15, y: 8))
+            p.closeSubpath()
         }
+        ink(foot, paw, far ? furFar : fur)
+        foot.stroke(Path { p in
+            p.move(to: CGPoint(x: 8, y: 3)); p.addLine(to: CGPoint(x: 8, y: 7.5))
+            p.move(to: CGPoint(x: 12, y: 3)); p.addLine(to: CGPoint(x: 12, y: 7.5))
+        }, with: .color(line.opacity(0.6)), style: StrokeStyle(lineWidth: 1.4, lineCap: .round))
     }
 
     // MARK: Head (head-local: centre at origin, ~108×92, facing right)

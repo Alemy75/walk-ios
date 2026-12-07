@@ -2,15 +2,14 @@ import Foundation
 
 // Mirrors docs/api.md. Keep in sync with the backend contract.
 
+/// Cosmetic slots. Only hats exist today; kept as an enum so the API shape can grow.
 enum Slot: String, Codable, CaseIterable, Identifiable {
-    case head, shirt, shoes
+    case head
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .head: "Голова"
-        case .shirt: "Футболка"
-        case .shoes: "Обувь"
         }
     }
 }
@@ -28,10 +27,9 @@ enum Rarity: String, Codable, CaseIterable {
     }
 }
 
+/// Unknown keys in server JSON (e.g. legacy slots) are ignored by the synthesized decoder.
 struct Equipped: Codable, Equatable, Hashable {
     var head: String?
-    var shirt: String?
-    var shoes: String?
 
     static let none = Equipped()
 
@@ -39,15 +37,11 @@ struct Equipped: Codable, Equatable, Hashable {
         get {
             switch slot {
             case .head: head
-            case .shirt: shirt
-            case .shoes: shoes
             }
         }
         set {
             switch slot {
             case .head: head = newValue
-            case .shirt: shirt = newValue
-            case .shoes: shoes = newValue
             }
         }
     }
@@ -87,6 +81,24 @@ struct AppConfig: Codable, Equatable {
     func item(_ id: String?) -> Item? {
         guard let id else { return nil }
         return items.first { $0.id == id }
+    }
+}
+
+extension AppConfig {
+    private enum CodingKeys: String, CodingKey { case wolfThresholds, economy, dailyGoalOptions, items }
+
+    /// Items with a slot this client doesn't know are skipped instead of failing the whole config.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        wolfThresholds = try c.decode(WolfThresholds.self, forKey: .wolfThresholds)
+        economy = try c.decode(EconomyConfig.self, forKey: .economy)
+        dailyGoalOptions = try c.decode([Int].self, forKey: .dailyGoalOptions)
+        items = try c.decode([LossyItem].self, forKey: .items).compactMap(\.item)
+    }
+
+    private struct LossyItem: Decodable {
+        let item: Item?
+        init(from decoder: Decoder) throws { item = try? Item(from: decoder) }
     }
 }
 

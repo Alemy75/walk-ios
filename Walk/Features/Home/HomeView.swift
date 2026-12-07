@@ -7,6 +7,9 @@ struct HomeView: View {
     @State private var showReward = false
     @State private var toast: AppModel.EarnedToast?
 
+    /// A cached `me` from another day (e.g. after midnight offline) says nothing about today's gift — show it.
+    private var giftAvailable: Bool { (model.me?.dailyReward.canClaim ?? false) || !model.meIsToday }
+
     var body: some View {
         GeometryReader { geo in
             let wolfWidth = min(geo.size.width * 0.58, 250)
@@ -28,7 +31,7 @@ struct HomeView: View {
                     }
                 }
 
-                if let me = model.me, me.dailyReward.canClaim {
+                if model.me != nil, giftAvailable {
                     GiftOnGround(action: { showReward = true })
                         .position(x: geo.size.width * 0.86, y: groundY - 4)
                         .transition(.scale.combined(with: .opacity))
@@ -41,13 +44,20 @@ struct HomeView: View {
                 }
 
                 HUD()
+
+                #if DEBUG
+                if model.hasDebugOverrides {
+                    DebugBadge()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                        .padding(.leading, 12)
+                        .padding(.bottom, 74)
+                }
+                #endif
             }
         }
         .ignoresSafeArea(.keyboard)
         .sheet(isPresented: $showReward) {
             DailyRewardSheet()
-                .presentationDetents([.medium])
-                .presentationDragIndicator(.visible)
         }
         .onChange(of: model.earned) { _, new in
             guard let new else { return }
@@ -58,7 +68,7 @@ struct HomeView: View {
                 if toast?.id == new.id { toast = nil }
             }
         }
-        .animation(.snappy, value: model.me?.dailyReward.canClaim)
+        .animation(.snappy, value: giftAvailable)
     }
 }
 
@@ -164,3 +174,35 @@ private struct EarnedToastView: View {
         .accessibilityLabel("Получено \(Format.coins(coins))")
     }
 }
+
+#if DEBUG
+/// Shows that debug overrides are on, so a forced mood or hour is never mistaken for a bug.
+private struct DebugBadge: View {
+    @Environment(AppModel.self) private var model
+
+    private var details: String {
+        var parts: [String] = []
+        if model.backendMode == .local { parts.append("локально") }
+        if DayKey.debugDayOffset != 0 { parts.append("день +\(DayKey.debugDayOffset)") }
+        if model.moodOverride != nil { parts.append(model.mood.caption.lowercased()) }
+        if let h = model.hourOverride { parts.append(String(format: "%02d:00", h)) }
+        return parts.joined(separator: " · ")
+    }
+
+    var body: some View {
+        Button { model.showDebugMenu = true } label: {
+            HStack(spacing: 5) {
+                Text("DEBUG").font(.system(size: 10, weight: .heavy, design: .monospaced))
+                    .padding(.horizontal, 5).padding(.vertical, 2)
+                    .background(Palette.danger, in: Capsule())
+                    .foregroundStyle(.white)
+                Text(details).font(.rounded(11, .semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            }
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(.ultraThinMaterial, in: Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Отладка: \(details)")
+    }
+}
+#endif

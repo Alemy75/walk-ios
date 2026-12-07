@@ -94,10 +94,8 @@ struct WolfAvatarView: View {
 struct ItemIconView: View {
     let item: Item
     var body: some View {
-        TimelineView(.animation(paused: item.id != "shoes_rocket")) { tl in
-            Canvas { ctx, size in
-                ItemArt.drawIcon(item, in: ctx, size: size, time: tl.date.timeIntervalSinceReferenceDate)
-            }
+        Canvas { ctx, size in
+            ItemArt.drawIcon(item, in: ctx, size: size)
         }
         .accessibilityLabel(item.name)
     }
@@ -105,8 +103,8 @@ struct ItemIconView: View {
 
 #Preview("Moods") {
     VStack {
-        ForEach(WolfMood.allCases) { m in
-            WolfView(mood: m, outfit: Equipped(head: "head_cap", shirt: "shirt_striped", shoes: "shoes_runners")).frame(height: 150)
+        ForEach(Array(zip(WolfMood.allCases, ["head_cap", "head_beanie", "head_viking", "head_crown"])), id: \.0) { m, hat in
+            WolfView(mood: m, outfit: Equipped(head: hat)).frame(height: 150)
         }
     }
 }

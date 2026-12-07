@@ -22,6 +22,8 @@ targets:
       properties:
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
+        # Фоновая доставка шагов (HKObserverQuery + enableBackgroundDelivery).
+        com.apple.developer.healthkit.background-delivery: true
     info:
       path: Walk/Info.plist
       properties:

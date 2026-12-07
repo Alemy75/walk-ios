@@ -1,12 +1,17 @@
 import Foundation
 import UserNotifications
 
-/// Local reminders (no paid developer account needed). At most two a day:
-/// 19:30 if today's goal isn't met, 10:00 if the daily gift isn't claimed.
+/// Local reminders (no paid developer account needed). At most two pending at a time:
+/// 19:30 if the goal isn't met, 10:00 if the daily gift isn't claimed. When today's slot has
+/// passed or no longer applies, tomorrow's is scheduled instead, so a reminder is always queued
+/// even if the app isn't opened again.
 enum ReminderScheduler {
     static let enabledKey = "settings.remindersEnabled"
     private static let goalId = "reminder.goal"
     private static let giftId = "reminder.gift"
+
+    static let goalTime = (hour: 19, minute: 30)
+    static let giftTime = (hour: 10, minute: 0)
 
     static var isEnabled: Bool {
         get { UserDefaults.standard.object(forKey: enabledKey) as? Bool ?? true }
@@ -17,22 +22,45 @@ enum ReminderScheduler {
         (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])) ?? false
     }
 
+    struct Slot: Equatable {
+        let date: Date
+        /// False when it's tomorrow's reminder (today's steps say nothing about tomorrow).
+        let isToday: Bool
+    }
+
+    struct Plan: Equatable {
+        let goal: Slot?
+        let gift: Slot?
+    }
+
+    /// Pure scheduling decision: today's slot if it's still ahead and still applies, else tomorrow's.
+    static func plan(now: Date, goalMet: Bool, giftClaimedToday: Bool, calendar: Calendar = .current) -> Plan {
+        func slot(_ time: (hour: Int, minute: Int), doneToday: Bool) -> Slot? {
+            if !doneToday, let at = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: now), at > now {
+                return Slot(date: at, isToday: true)
+            }
+            guard let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)),
+                  let at = calendar.date(bySettingHour: time.hour, minute: time.minute, second: 0, of: tomorrow) else { return nil }
+            return Slot(date: at, isToday: false)
+        }
+        return Plan(goal: slot(goalTime, doneToday: goalMet), gift: slot(giftTime, doneToday: giftClaimedToday))
+    }
+
     static func update(todaySteps: Int, goal: Int, giftClaimedToday: Bool) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [goalId, giftId])
         guard isEnabled else { return }
 
-        let calendar = Calendar.current
-        let now = Date()
+        let plan = plan(now: Date(), goalMet: todaySteps >= goal, giftClaimedToday: giftClaimedToday)
 
-        if todaySteps < goal, let at = calendar.date(bySettingHour: 19, minute: 30, second: 0, of: now), at > now {
-            let left = goal - todaySteps
-            schedule(id: goalId, at: at, title: "Волк заждался", body: "До цели осталось \(Format.steps(left)). Прогуляемся?")
+        if let goalSlot = plan.goal {
+            let body = goalSlot.isToday
+                ? "До цели осталось \(Format.steps(goal - todaySteps)). Прогуляемся?"
+                : "Волк ждёт прогулки. Цель на сегодня — \(Format.steps(goal))."
+            schedule(id: goalId, at: goalSlot.date, title: "Волк заждался", body: body)
         }
-
-        let giftDay = giftClaimedToday ? calendar.date(byAdding: .day, value: 1, to: now)! : now
-        if let at = calendar.date(bySettingHour: 10, minute: 0, second: 0, of: giftDay), at > now {
-            schedule(id: giftId, at: at, title: "Подарок дня ждёт", body: "Загляни к волку и забери монеты «Недели волка».")
+        if let giftSlot = plan.gift {
+            schedule(id: giftId, at: giftSlot.date, title: "Подарок дня ждёт", body: "Загляни к волку и забери монеты «Недели волка».")
         }
     }
 

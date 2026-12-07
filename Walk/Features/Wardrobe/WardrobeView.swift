@@ -1,17 +1,16 @@
 import SwiftUI
 
-/// Try-on preview on top, catalog grid below, one contextual action button.
+/// Try-on preview on top, hat grid below, one contextual action button.
 struct WardrobeView: View {
     @Environment(AppModel.self) private var model
-    @State private var slot: Slot = .head
     @State private var selected: Item?
     @State private var busy = false
+    @State private var showReward = false
 
     private var me: Me? { model.me }
 
     private var items: [Item] {
         model.config.items
-            .filter { $0.slot == slot }
             .sorted { ($0.exclusive ? 1 : 0, $0.price) < ($1.exclusive ? 1 : 0, $1.price) }
     }
 
@@ -31,11 +30,6 @@ struct WardrobeView: View {
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
 
-            SlotPicker(slot: $slot)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-                .onChange(of: slot) { _, _ in withAnimation(.snappy) { selected = nil } }
-
             ScrollView {
                 LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
                     ForEach(items) { item in
@@ -51,6 +45,7 @@ struct WardrobeView: View {
                     }
                 }
                 .padding(.horizontal, 16)
+                .padding(.top, 14)
                 .padding(.bottom, selected == nil ? 12 : 110)
             }
             .tabBarInset()
@@ -65,6 +60,7 @@ struct WardrobeView: View {
             }
         }
         .animation(.snappy, value: selected)
+        .sheet(isPresented: $showReward) { DailyRewardSheet() }
     }
 
     enum ItemState: Equatable {
@@ -93,7 +89,10 @@ struct WardrobeView: View {
                 await model.equip(item.slot, item.id)
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             }
-        case .tooExpensive, .locked:
+        case .locked:
+            // The exclusive comes from day 7 of «Неделя волка» — show where to get it.
+            if item.exclusive { showReward = true }
+        case .tooExpensive:
             break
         }
     }
@@ -111,44 +110,6 @@ private struct PreviewStage: View {
                 .padding(.bottom, 22)
         }
         .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
-    }
-}
-
-private struct SlotPicker: View {
-    @Binding var slot: Slot
-    @Environment(AppModel.self) private var model
-    @Namespace private var ns
-
-    private let sample: [Slot: String] = [.head: "head_cap", .shirt: "shirt_white", .shoes: "shoes_canvas"]
-
-    var body: some View {
-        HStack(spacing: 8) {
-            ForEach(Slot.allCases) { s in
-                let on = s == slot
-                Button {
-                    withAnimation(.snappy) { slot = s }
-                } label: {
-                    HStack(spacing: 6) {
-                        if let item = model.config.item(sample[s]) {
-                            ItemIconView(item: item).frame(width: 26, height: 22)
-                        }
-                        Text(s.title).font(.rounded(15, on ? .bold : .medium))
-                    }
-                    .foregroundStyle(on ? Palette.ink : Palette.inkSoft)
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 9)
-                    .background {
-                        if on {
-                            Capsule().fill(.white).shadow(color: .black.opacity(0.08), radius: 4, y: 1)
-                                .matchedGeometryEffect(id: "slot", in: ns)
-                        }
-                    }
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(4)
-        .background(Color(hex: 0xE7EAF0), in: Capsule())
     }
 }
 
@@ -225,7 +186,8 @@ private struct ActionBar: View {
     var body: some View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.name).font(.rounded(16, .bold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Text(item.name).font(.rounded(16, .bold)).foregroundStyle(Palette.ink)
+                    .lineLimit(2).minimumScaleFactor(0.85)
                 Text(item.rarity.title).font(.rounded(13, .semibold)).foregroundStyle(Palette.rarity(item.rarity))
             }
             Spacer(minLength: 8)
@@ -237,11 +199,13 @@ private struct ActionBar: View {
                 }
                 .font(.rounded(15, .bold))
                 .foregroundStyle(.white)
-                .padding(.horizontal, 18)
+                .lineLimit(1)
+                .padding(.horizontal, 16)
                 .frame(height: 44)
                 .background(color, in: Capsule())
             }
             .buttonStyle(.plain)
+            .layoutPriority(1)
             .disabled(!enabled || busy)
         }
         .padding(12)
@@ -252,7 +216,8 @@ private struct ActionBar: View {
 
     private var enabled: Bool {
         switch state {
-        case .tooExpensive, .locked: false
+        case .tooExpensive: false
+        case .locked: item.exclusive
         default: true
         }
     }
@@ -262,7 +227,8 @@ private struct ActionBar: View {
         case .equipped: Palette.inkSoft
         case .owned: Palette.success
         case .affordable: Palette.accent
-        case .tooExpensive, .locked: Color(hex: 0xC3C8D1)
+        case .tooExpensive: Color(hex: 0xC3C8D1)
+        case .locked: Palette.rarity(.epic)
         }
     }
 
@@ -271,10 +237,14 @@ private struct ActionBar: View {
         case .equipped: Text("Снять")
         case .owned: Text("Надеть")
         case .affordable:
-            HStack(spacing: 6) { Text("Купить за"); CoinView(size: 16); Text(Format.number(item.price)) }
+            HStack(spacing: 6) { Text("Купить"); CoinView(size: 16); Text(Format.number(item.price)) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Купить за \(Format.coins(item.price))")
         case .tooExpensive(let missing):
-            HStack(spacing: 4) { Text("Ещё"); CoinView(size: 15); Text(Format.number(missing)) }
-        case .locked: Text("Неделя волка")
+            HStack(spacing: 4) { Text("Не хватает"); CoinView(size: 15); Text(Format.number(missing)) }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel("Не хватает \(Format.coins(missing))")
+        case .locked: Text("Подарок 7-го дня")
         }
     }
 }

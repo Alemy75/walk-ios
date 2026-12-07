@@ -7,7 +7,40 @@ enum DayKey {
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
-    static func today(calendar: Calendar = .current) -> String { string(for: Date(), calendar: calendar) }
+    static func today(calendar: Calendar = .current) -> String { string(for: now(calendar: calendar), calendar: calendar) }
+
+    /// Current moment shifted by the debug day offset (DEBUG + local backend only).
+    static func now(calendar: Calendar = .current) -> Date {
+        let offset = debugDayOffset
+        guard offset != 0 else { return Date() }
+        return calendar.date(byAdding: .day, value: offset, to: Date()) ?? Date()
+    }
+
+    /// Days added to the clock by «Следующий день» in the debug menu. Applies only in local mode,
+    /// so the real server never sees a date it would reject, and only with the mock/debug steps
+    /// provider: real HealthKit keys its days by the real clock, so with an offset the keys
+    /// wouldn't line up (today's steps would land on the wrong day).
+    static var debugDayOffset: Int {
+        get {
+            #if DEBUG
+            BackendMode.current == .local && debugOffsetAllowed ? UserDefaults.standard.integer(forKey: dayOffsetKey) : 0
+            #else
+            0
+            #endif
+        }
+        set {
+            #if DEBUG
+            UserDefaults.standard.set(newValue, forKey: dayOffsetKey)
+            #endif
+        }
+    }
+
+    private static let dayOffsetKey = "debug.dayOffset"
+
+    #if DEBUG
+    /// False while real HealthKit is the steps provider (set by `AppModel`); the offset is then ignored.
+    static var debugOffsetAllowed = true
+    #endif
 
     static var timezone: String { TimeZone.current.identifier }
 }

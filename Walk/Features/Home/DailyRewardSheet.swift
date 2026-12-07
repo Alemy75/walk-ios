@@ -7,6 +7,8 @@ struct DailyRewardSheet: View {
     @State private var claiming = false
     @State private var result: ClaimResponse?
 
+    @State private var error: String?
+
     var body: some View {
         let state = model.me?.dailyReward
         VStack(spacing: 18) {
@@ -14,48 +16,60 @@ struct DailyRewardSheet: View {
                 Text("Неделя волка").font(.rounded(24, .heavy)).foregroundStyle(Palette.ink)
                 Text("Заходи каждый день — на 7-й ждёт эксклюзив")
                     .font(.rounded(14, .medium)).foregroundStyle(Palette.inkSoft)
+                    .multilineTextAlignment(.center)
             }
-            .padding(.top, 20)
+            .padding(.top, 24)
 
             if let state {
                 calendar(state)
             }
 
-            Spacer(minLength: 0)
-
             if let result {
                 VStack(spacing: 4) {
-                    Text("+\(result.award.coins) монет").font(.rounded(22, .heavy)).foregroundStyle(Palette.coinDark)
-                    if result.grantedItemId != nil {
-                        Text("Лунная бандана теперь твоя! Загляни в гардероб.")
+                    Text("+\(Format.coins(result.award.coins))").font(.rounded(22, .heavy)).foregroundStyle(Palette.coinDark)
+                    if let itemId = result.grantedItemId {
+                        Text("«\(model.config.item(itemId)?.name ?? "Эксклюзив")» — теперь в твоём гардеробе!")
                             .font(.rounded(14, .semibold)).foregroundStyle(Palette.rarity(.epic))
+                            .multilineTextAlignment(.center)
                     }
                 }
                 .transition(.scale.combined(with: .opacity))
                 Button("Отлично") { dismiss() }.buttonStyle(PrimaryButtonStyle())
-            } else if let state, state.canClaim {
-                Button {
-                    Task {
-                        claiming = true
-                        let r = await model.claimDailyReward()
-                        claiming = false
-                        if let r {
-                            UINotificationFeedbackGenerator().notificationOccurred(.success)
-                            withAnimation(.spring) { result = r }
-                        }
+            } else if let state, state.canClaim || !model.meIsToday {
+                VStack(spacing: 8) {
+                    Button {
+                        Task { await claim() }
+                    } label: {
+                        if claiming { ProgressView().tint(.white) } else { Text(state.rewards.indices.contains(state.nextIndex) ? "Забрать \(Format.coins(state.rewards[state.nextIndex]))" : "Забрать подарок") }
                     }
-                } label: {
-                    if claiming { ProgressView().tint(.white) } else { Text("Забрать \(state.rewards[state.nextIndex]) монет") }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(claiming)
+                    InlineError(text: error)
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(claiming)
             } else {
                 Button("Возвращайся завтра") { dismiss() }.buttonStyle(SecondaryButtonStyle())
             }
         }
         .padding(.horizontal, 20)
         .padding(.bottom, 16)
-        .pageBackground()
+        .animation(.snappy, value: error)
+        .fittedSheet()
+    }
+
+    private func claim() async {
+        claiming = true
+        error = nil
+        let r = await model.claimDailyReward()
+        claiming = false
+        if let r {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation(.spring) { result = r }
+        } else {
+            // AppModel reports failures through `notice`, which is hidden under the sheet: show it here instead.
+            error = model.notice ?? "Не удалось забрать подарок"
+            model.notice = nil
+            UINotificationFeedbackGenerator().notificationOccurred(.error)
+        }
     }
 
     private func calendar(_ s: DailyRewardState) -> some View {

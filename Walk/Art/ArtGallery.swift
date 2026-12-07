@@ -11,10 +11,10 @@ struct ArtGallery: View {
                     ForEach(WolfMood.allCases) { m in
                         WolfView(mood: m, outfit: .none).frame(height: 190).background(Color(hex: 0xDDEFFF))
                     }
-                    WolfView(mood: .walking, outfit: Equipped(head: "head_crown", shirt: "shirt_tuxedo", shoes: "shoes_gold")).frame(height: 190).background(Color(hex: 0xDDEFFF))
-                    WolfView(mood: .running, outfit: Equipped(head: "head_viking", shirt: "shirt_jersey", shoes: "shoes_rocket")).frame(height: 190).background(Color(hex: 0xDDEFFF))
-                    WolfView(mood: .sad, outfit: Equipped(head: "head_beanie", shirt: "shirt_hoodie", shoes: "shoes_hitops")).frame(height: 190).background(Color(hex: 0xDDEFFF))
-                    WolfView(mood: .sleeping, outfit: Equipped(head: "head_moon_bandana", shirt: "shirt_striped", shoes: "shoes_slipons")).frame(height: 190).background(Color(hex: 0xDDEFFF))
+                    ForEach(Array(config.items.enumerated()), id: \.element.id) { i, item in
+                        WolfView(mood: WolfMood.allCases[i % WolfMood.allCases.count], outfit: Equipped(head: item.id))
+                            .frame(height: 190).background(Color(hex: 0xDDEFFF))
+                    }
                 }
                 LazyVGrid(columns: Array(repeating: GridItem(), count: 5)) {
                     ForEach(config.items) { ItemIconView(item: $0).frame(height: 50).background(.white) }

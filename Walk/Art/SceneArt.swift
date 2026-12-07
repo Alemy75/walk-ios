@@ -16,9 +16,17 @@ enum SceneArt {
         }
     }
 
+    #if DEBUG
+    /// Debug menu «Час»: forces the time of day of the sky. Set by `AppModel`.
+    nonisolated(unsafe) static var debugHourOverride: Int?
+    #endif
+
     static func draw(in ctx: GraphicsContext, size: CGSize, distance: Double, time: Double, hour: Int) {
         let w = size.width, h = size.height
         let groundY = h * groundFraction
+        #if DEBUG
+        let hour = debugHourOverride ?? hour
+        #endif
         let sky = sky(hour: hour)
 
         // Sky

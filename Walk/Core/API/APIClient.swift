@@ -11,7 +11,7 @@ struct APIError: Error, LocalizedError, Equatable {
         case "already_owned": "Этот предмет уже есть"
         case "already_claimed": "Награда уже получена сегодня"
         case "username_taken": "Это имя уже занято"
-        case "self_friend": "Это ваш собственный код"
+        case "self_friend": "Это твой собственный код"
         case "already_friends": "Вы уже в одной стае"
         case "not_found": "Не найдено"
         case "unauthorized": "Нужно войти заново"
@@ -25,8 +25,49 @@ struct APIError: Error, LocalizedError, Equatable {
     }
 }
 
+/// Everything the app asks the backend. `APIClient` talks to the server;
+/// in DEBUG builds `LocalBackend` implements the same rules on device.
+protocol WalkAPI: AnyObject, Sendable {
+    var token: String? { get set }
+
+    func config() async throws -> AppConfig
+    func authDevice(deviceId: String, timezone: String) async throws -> AuthResponse
+    func authApple(identityToken: String, timezone: String) async throws -> AuthResponse
+    func me(today: String) async throws -> Me
+    func updateMe(_ patch: ProfilePatch) async throws -> Me
+    func deleteMe() async throws
+    func sync(today: String, timezone: String, days: [DaySteps]) async throws -> SyncResponse
+    func claimDaily(today: String) async throws -> ClaimResponse
+    func buy(itemId: String) async throws -> Me
+    func equip(slot: Slot, itemId: String?) async throws -> Me
+    func friends(today: String) async throws -> FriendsResponse
+    func requestFriend(code: String) async throws -> FriendRequestResponse
+    func acceptFriend(_ userId: String) async throws -> AwardsMeResponse
+    func declineFriend(_ userId: String) async throws
+    func removeFriend(_ userId: String) async throws
+    func leaderboard(scope: LeaderboardScope, period: LeaderboardPeriod, today: String) async throws -> Leaderboard
+}
+
+/// Where the app's data lives. Local mode exists only in DEBUG builds.
+enum BackendMode: String, CaseIterable, Identifiable {
+    case remote, local
+    var id: String { rawValue }
+    var title: String { self == .remote ? "Сервер" : "Локально" }
+
+    static let storageKey = "debug.backendMode"
+
+    /// Persisted choice; always `.remote` in Release.
+    static var current: BackendMode {
+        #if DEBUG
+        UserDefaults.standard.string(forKey: storageKey).flatMap(BackendMode.init(rawValue:)) ?? .remote
+        #else
+        .remote
+        #endif
+    }
+}
+
 /// Thin JSON client for the Walk API (docs/api.md).
-final class APIClient {
+final class APIClient: WalkAPI {
     var baseURL: URL
     var token: String?
     private let session: URLSession
@@ -116,12 +157,23 @@ final class APIClient {
     private func perform(_ req: URLRequest) async throws -> Data {
         let data: Data
         let response: URLResponse
+        #if DEBUG
+        let started = Date()
+        #endif
         do {
             (data, response) = try await session.data(for: req)
         } catch {
+            #if DEBUG
+            NetworkLog.shared.record(req, status: nil, error: error.localizedDescription, started: started)
+            #endif
+            // A cancelled task (e.g. SwiftUI `.task(id:)` restarting) is not a connectivity problem.
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw APIError.network(error)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        #if DEBUG
+        NetworkLog.shared.record(req, status: status, error: nil, started: started)
+        #endif
         guard (200..<300).contains(status) else {
             struct Envelope: Decodable { struct E: Decodable { let code: String; let message: String }; let error: E }
             if let env = try? decoder.decode(Envelope.self, from: data) {

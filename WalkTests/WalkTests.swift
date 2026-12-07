@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import Testing
 @testable import Walk
 
@@ -67,6 +68,42 @@ struct ConfigFallbackTests {
         let c = AppConfig.fallback
         #expect(c.wolfThresholds.walk == 1000)
         #expect(c.wolfThresholds.run == 5000)
-        #expect(Set(c.items.map(\.slot)) == Set(Slot.allCases))
+        #expect(Slot.allCases == [.head])
+        #expect(c.items.allSatisfy { $0.slot == .head })
+        let prices = Dictionary(uniqueKeysWithValues: c.items.map { ($0.id, $0.price) })
+        #expect(prices == [
+            "head_cap": 15, "head_beanie": 25, "head_headband": 50, "head_cowboy": 90,
+            "head_viking": 200, "head_crown": 600, "head_moon_bandana": 0,
+        ])
+        #expect(c.items.filter(\.exclusive).map(\.id) == ["head_moon_bandana"])
+    }
+
+    /// Every catalog hat has its own art, not the neutral fallback shape for unknown ids.
+    @MainActor @Test func everyFallbackItemHasArt() throws {
+        func png(_ id: String) -> Data? {
+            let item = Item(id: id, slot: .head, name: id, rarity: .common, price: 0, exclusive: false)
+            let view = Canvas { ctx, size in ItemArt.drawIcon(item, in: ctx, size: size) }.frame(width: 92, height: 62)
+            return ImageRenderer(content: view).uiImage?.pngData()
+        }
+        let fallback = try #require(png("unknown_item"))
+        for item in AppConfig.fallback.items {
+            #expect(png(item.id) != fallback, "no art for \(item.id)")
+        }
+    }
+
+    @Test func configSkipsItemsWithUnknownSlot() throws {
+        var json = try JSONSerialization.jsonObject(with: JSONEncoder().encode(AppConfig.fallback)) as! [String: Any]
+        var items = json["items"] as! [[String: Any]]
+        items.append(["id": "tail_bow", "slot": "tail", "name": "x", "rarity": "common", "price": 15, "exclusive": false])
+        json["items"] = items
+        let decoded = try JSONDecoder().decode(AppConfig.self, from: JSONSerialization.data(withJSONObject: json))
+        #expect(decoded.items == AppConfig.fallback.items)
+    }
+
+    @Test func equippedIgnoresUnknownKeys() throws {
+        let data = Data(#"{"head":"head_cap","tail":"tail_bow","paws":null}"#.utf8)
+        let e = try JSONDecoder().decode(Equipped.self, from: data)
+        #expect(e == Equipped(head: "head_cap"))
+        #expect(e[.head] == "head_cap")
     }
 }

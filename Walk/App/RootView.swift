@@ -34,8 +34,10 @@ struct RootView: View {
     var body: some View {
         #if DEBUG
         if ProcessInfo.processInfo.arguments.contains("-artGallery") { return AnyView(ArtGallery()) }
-        #endif
+        return AnyView(content.modifier(DebugMenuHost()))
+        #else
         return AnyView(content)
+        #endif
     }
 
     private var content: some View {
@@ -45,6 +47,11 @@ struct RootView: View {
                 Palette.paper.ignoresSafeArea()
             case .onboarding:
                 OnboardingView()
+                    #if DEBUG
+                    .overlay(alignment: .top) {
+                        if model.serverUnreachable { ServerUnreachableCard().padding(.top, 60) }
+                    }
+                    #endif
             case .ready:
                 main
             }
@@ -148,3 +155,78 @@ extension View {
         safeAreaInset(edge: .bottom) { Color.clear.frame(height: 60) }
     }
 }
+
+#if DEBUG
+/// Presents the debug menu from Profile → Отладка or a shake.
+private struct DebugMenuHost: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        @Bindable var model = model
+        content
+            .onShake { presentFromShake() }
+            .fullScreenCover(isPresented: $model.showDebugMenu) {
+                DebugMenuView().environment(model)
+            }
+            .onAppear {
+                // Shake is reserved for the debug menu; don't pop «Undo typing» alerts in text fields.
+                UIApplication.shared.applicationSupportsShakeToEdit = false
+            }
+    }
+
+    /// The root `.fullScreenCover` can't appear over an open sheet, so in that case present the menu
+    /// from the topmost view controller instead of failing silently.
+    private func presentFromShake() {
+        guard !model.showDebugMenu else { return }
+        let root = UIApplication.shared.connectedScenes
+            .compactMap { ($0 as? UIWindowScene)?.keyWindow?.rootViewController }
+            .first
+        guard let root, var top = root.presentedViewController else {
+            model.showDebugMenu = true
+            return
+        }
+        while let next = top.presentedViewController { top = next }
+        // Already showing a debug menu somewhere in the chain → nothing to do.
+        var vc: UIViewController? = top
+        while let current = vc {
+            if current is DebugMenuHostingController { return }
+            vc = current.presentingViewController
+        }
+        let host = DebugMenuHostingController(rootView: AnyView(EmptyView()))
+        host.rootView = AnyView(DebugMenuView(onClose: { [weak host] in host?.dismiss(animated: true) }).environment(model))
+        host.modalPresentationStyle = .fullScreen
+        top.present(host, animated: true)
+    }
+}
+
+/// Marks a debug menu presented over a sheet (see `DebugMenuHost.presentFromShake`).
+private final class DebugMenuHostingController: UIHostingController<AnyView> {}
+
+/// DEBUG: onboarding couldn't reach the server — offer the on-device backend.
+private struct ServerUnreachableCard: View {
+    @Environment(AppModel.self) private var model
+    @State private var working = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Сервер недоступен").font(.rounded(16, .bold)).foregroundStyle(Palette.ink)
+            Text("Для отладки можно работать без бэкенда: данные будут храниться на устройстве.")
+                .font(.rounded(13, .medium)).foregroundStyle(Palette.inkSoft)
+            HStack {
+                Button {
+                    Task { working = true; await model.continueOnboardingLocally(); working = false }
+                } label: {
+                    if working { ProgressView() } else { Text("Включить локальный режим") }
+                }
+                .font(.rounded(14, .bold))
+                .disabled(working)
+                Spacer()
+                Button("Отладка") { model.showDebugMenu = true }.font(.rounded(14, .semibold))
+            }
+        }
+        .padding(14)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .padding(.horizontal, 16)
+    }
+}
+#endif

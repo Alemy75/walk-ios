@@ -9,7 +9,7 @@ struct OnboardingView: View {
 
     private let pages: [(mood: WolfMood, outfit: Equipped, title: String, text: String)] = [
         (.walking, .none, "Это твой волк", "Он живёт твоими шагами: гуляет, когда гуляешь ты, и бежит, когда ты в ударе."),
-        (.running, Equipped(head: "head_cap", shirt: "shirt_striped", shoes: "shoes_runners"), "Шаги — это монеты", "Каждая тысяча шагов — монета. Наряжай волка: кепки, футболки, кроссовки и даже корона."),
+        (.running, Equipped(head: "head_cap"), "Шаги — это монеты", "Каждая тысяча шагов — монета. Наряжай волка: кепки, шапки, шлем викинга и даже корона."),
         (.sad, .none, "Не бросай его", "Мало шагов — волку грустно. Держи серию, собирай подарки и обгоняй друзей в стае."),
     ]
 
@@ -63,6 +63,9 @@ struct OnboardingView: View {
                         .signInWithAppleButtonStyle(.black)
                         .frame(height: 52)
                         .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                        .opacity(working ? 0.4 : 1)
+                        .overlay { if working { ProgressView() } }
+                        .disabled(working)
                     } else {
                         Button {
                             Task { working = true; _ = await model.completeOnboarding(); working = false }
@@ -72,7 +75,7 @@ struct OnboardingView: View {
                         .buttonStyle(PrimaryButtonStyle())
                         .disabled(working)
                     }
-                    Text("Читаем только шаги. Ничего не публикуем без вашего согласия.")
+                    Text("Читаем только шаги. Скрыться из мирового рейтинга можно в Профиле.")
                         .font(.rounded(12, .medium))
                         .foregroundStyle(Palette.inkSoft)
                         .multilineTextAlignment(.center)
